@@ -1,67 +1,88 @@
-// Roast Your Wi-Fi — v2 entry program.
+// Roast Your Wi-Fi — revised v2 entry.
 //
-// One job: write a single roast line to the grader's output file.
-// The file must hold UTF-8 text of 1-180 characters, one line, not only
-// whitespace, and no trailing newline — the roast exactly as written.
+// The program has one duty: hand the grader a single roast line in
+// /output/entry.txt (or wherever MAKEFUN_OUTPUT_DIR points). The sealed
+// scorer only accepts UTF-8 text of 1-180 characters, exactly one line,
+// not blank, with no trailing newline — so the line is checked here
+// before anything is written, and the written file is read back and
+// compared byte for byte before the program reports success.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// v2 roast — a fresh angle: the Wi-Fi that always stalls on the final
-// scene of a film, then ransoms the ending back.
-const ROAST_LINE =
+// The roast itself. The router stalls on the last scene of every film
+// and then ransoms the ending back — a hostage negotiation with a
+// spinning wheel.
+const ROAST =
   "My Wi-Fi buffers at the final scene of every film — it already knows the ending and charges me rent to keep it hostage.";
 
-// Gate limits from the competition rules.
-const LOW = 1;
-const HIGH = 180;
+// Gate bounds taken from the competition rules.
+const MIN_CHARS = 1;
+const MAX_CHARS = 180;
 
-// Anchor every path to this file's own location. The grader may invoke
-// the program from any directory, so nothing here may be relative.
-const HERE = dirname(fileURLToPath(import.meta.url));
+// Where this file lives, so the output path never depends on the
+// directory the grader happens to launch from.
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
-function problemsWith(line: string): string[] {
-  const found: string[] = [];
-  if (line.length < LOW || line.length > HIGH) {
-    found.push(`length ${line.length} outside ${LOW}-${HIGH}`);
+// Each rule is its own tiny checker; a checker returns a reason when
+// the line breaks it, or null when the line passes. Counting code
+// points rather than UTF-16 units keeps the length honest for any
+// punctuation.
+type Checker = (line: string) => string | null;
+
+const gateChecks: Checker[] = [
+  (line) => {
+    const n = Array.from(line).length;
+    return n < MIN_CHARS ? `too short: ${n} chars (min ${MIN_CHARS})` : null;
+  },
+  (line) => {
+    const n = Array.from(line).length;
+    return n > MAX_CHARS ? `too long: ${n} chars (max ${MAX_CHARS})` : null;
+  },
+  (line) => (line.trim().length === 0 ? "blank: only whitespace" : null),
+  (line) =>
+    line.includes("\n") || line.includes("\r") ? "not a single line" : null,
+];
+
+function firstGateFailure(line: string): string | null {
+  for (const check of gateChecks) {
+    const reason = check(line);
+    if (reason !== null) return reason;
   }
-  if (line.trim() === "") {
-    found.push("only whitespace");
-  }
-  if (/[\r\n]/.test(line)) {
-    found.push("more than one line");
-  }
-  return found;
+  return null;
 }
 
-function destination(): string {
-  const envDir = (process.env.MAKEFUN_OUTPUT_DIR ?? "").trim();
-  const base = envDir.length > 0 ? envDir : "/output";
-  return resolve(base, "entry.txt");
+function outFile(): string {
+  const fromEnv = process.env.MAKEFUN_OUTPUT_DIR?.trim() ?? "";
+  const folder = fromEnv === "" ? "/output" : fromEnv;
+  return resolve(folder, "entry.txt");
 }
 
-function run(): void {
-  const problems = problemsWith(ROAST_LINE);
-  if (problems.length > 0) {
-    console.error(`roast-wi-fi-02: invalid roast — ${problems.join("; ")}`);
+// Read the file back and confirm it is the roast, nothing else.
+function confirmWritten(target: string): boolean {
+  return readFileSync(target, "utf8") === ROAST;
+}
+
+function main(): void {
+  const failure = firstGateFailure(ROAST);
+  if (failure !== null) {
+    console.error(`roast-wi-fi-02: roast rejected — ${failure}`);
     process.exit(1);
   }
 
-  const target = destination();
+  const target = outFile();
   mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, ROAST_LINE, "utf8");
+  writeFileSync(target, ROAST, { encoding: "utf8" });
 
-  // Read it back: what the grader sees must be the roast, byte for byte.
-  const back = readFileSync(target, "utf8");
-  if (back !== ROAST_LINE) {
-    console.error("roast-wi-fi-02: read-back mismatch");
+  if (!confirmWritten(target)) {
+    console.error("roast-wi-fi-02: written file does not match the roast");
     process.exit(1);
   }
 
   console.log(
-    `roast-wi-fi-02: wrote ${ROAST_LINE.length} chars to ${target} (script: ${join(HERE, "main.ts")})`,
+    `roast-wi-fi-02: wrote ${Array.from(ROAST).length} chars to ${target} (from ${SCRIPT_DIR})`,
   );
 }
 
-run();
+main();
